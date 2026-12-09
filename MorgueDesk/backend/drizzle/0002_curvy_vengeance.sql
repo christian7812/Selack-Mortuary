@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "one_active_release_per_deceased" ON "release_request" USING btree ("deceased_id") WHERE "release_request"."status" in ('Pending', 'Approved');
