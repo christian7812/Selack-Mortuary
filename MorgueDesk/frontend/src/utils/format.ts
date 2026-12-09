@@ -42,6 +42,7 @@ export function fieldLabel(value: string): string {
 
 export function displayValue(value: unknown, field?: string): React.ReactNode {
   if (value === null || value === undefined || value === "") return "—";
+  if (field === "daysInCare" && typeof value === "number") return `${value} ${value === 1 ? "day" : "days"}`;
   if (field === "dateOfDeath") return formatDate(value);
   if (field && TIMESTAMP_FIELDS.has(field)) return formatDateTime(value);
   if (typeof value === "object") return JSON.stringify(value);

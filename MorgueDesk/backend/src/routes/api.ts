@@ -111,7 +111,16 @@ api.get("/deceased/:id", permission("deceased:read"), wrap(async (req, res) => {
       createdAt: s.releaseRequest.createdAt,
     }).from(s.releaseRequest).where(eq(s.releaseRequest.deceasedId, id)).orderBy(desc(s.releaseRequest.createdAt)),
   ]);
-  res.json({ ...publicDeceased(person), documents, assignments, releases });
+  const completedRelease = releases.find(r => r.status === "Completed");
+  let daysInCare: number | null = completedRelease?.daysInCare ?? null;
+  if (daysInCare === null) {
+    try {
+      daysInCare = calculateDaysInCare(person.admissionAt, completedRelease?.completedAt ?? new Date());
+    } catch {
+      daysInCare = null;
+    }
+  }
+  res.json({ ...publicDeceased(person), daysInCare, documents, assignments, releases });
 }));
 api.post("/deceased", permission("deceased:write"), wrap(async (req, res) => {
   const body = req.body as Record<string, unknown>;

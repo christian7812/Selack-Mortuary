@@ -70,6 +70,7 @@ export type DeceasedDetail = DeceasedSummary & {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  daysInCare: number | null;
   documents: DocumentSummary[];
   assignments: StorageAssignmentSummary[];
   releases: ReleaseSummary[];

@@ -5,7 +5,6 @@ import {
   BadgeCheck,
   Bed,
   ClipboardList,
-  FileText,
   Home,
   LogOut,
   Menu,
@@ -24,7 +23,6 @@ import { Deceased, DeceasedForm } from "./pages/Deceased";
 import { Storage } from "./pages/Storage";
 import { Releases } from "./pages/Releases";
 import { Reports } from "./pages/Reports";
-import { Documents } from "./pages/Documents";
 import { Audit, Employees, SettingsPage } from "./pages/AdminPages";
 import "./login.css";
 
@@ -37,7 +35,6 @@ const links = [
   ["Reports", "/reports", ClipboardList, "Administrator"],
   ["Employees", "/employees", Users, "Administrator"],
   ["Audit Logs", "/audit", Shield, "Administrator"],
-  ["Documents", "/documents", FileText, "all"],
   ["Settings", "/settings", Settings, "Administrator"],
 ] as const;
 
@@ -160,7 +157,6 @@ function AppShell() {
                 </AdminRoute>
               }
             />
-            <Route path="/documents" element={<Documents />} />
             <Route
               path="/employees"
               element={

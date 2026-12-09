@@ -206,6 +206,7 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
     "receivedBy",
     "notes",
     "status",
+    "daysInCare",
     "createdAt",
     "updatedAt",
   ] as const;
@@ -352,6 +353,7 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
                 "broughtBy",
                 "referringInstitution",
                 "status",
+                "daysInCare",
                 "notes",
               ] as const).map((k) => (
                 <div key={k}>
