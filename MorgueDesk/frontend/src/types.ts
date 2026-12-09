@@ -51,16 +51,6 @@ export type ReleaseSummary = {
   createdAt: string;
 };
 
-export type DocumentSummary = {
-  id: number;
-  releaseId: number | null;
-  originalName: string;
-  mimeType: string;
-  size: number;
-  uploadedBy: string;
-  createdAt: string;
-};
-
 export type DeceasedDetail = DeceasedSummary & {
   age: number | null;
   causeOfDeath: string | null;
@@ -71,7 +61,6 @@ export type DeceasedDetail = DeceasedSummary & {
   createdAt: string;
   updatedAt: string;
   daysInCare: number | null;
-  documents: DocumentSummary[];
   assignments: StorageAssignmentSummary[];
   releases: ReleaseSummary[];
 };
@@ -135,17 +124,6 @@ export type ReleaseRow = {
     mortuaryId: string;
   };
   requester: string | null;
-};
-
-export type DocumentRow = {
-  document: {
-    id: number;
-    originalName: string;
-    mimeType: string;
-    createdAt: string;
-  };
-  mortuaryId: string;
-  personName: string;
 };
 
 export type ReportData = {

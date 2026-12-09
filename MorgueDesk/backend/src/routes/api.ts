@@ -1,7 +1,6 @@
 import express from "express";
 import multer from "multer";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
@@ -95,8 +94,7 @@ api.get("/deceased/:id", permission("deceased:read"), wrap(async (req, res) => {
   const id = idParam(req.params.id);
   const [person] = await db.select().from(s.deceased).where(eq(s.deceased.id, id));
   if (!person) return res.status(404).json({ error: "Record not found" });
-  const [documents, assignments, releases] = await Promise.all([
-    db.select({ id: s.document.id, releaseId: s.document.releaseId, originalName: s.document.originalName, mimeType: s.document.mimeType, size: s.document.size, uploadedBy: s.document.uploadedBy, createdAt: s.document.createdAt }).from(s.document).where(eq(s.document.deceasedId, id)),
+  const [assignments, releases] = await Promise.all([
     db.select({ id: s.storageAssignment.id, category: s.storageAssignment.category, assignedBy: s.storageAssignment.assignedBy, assignedAt: s.storageAssignment.assignedAt, releasedAt: s.storageAssignment.releasedAt }).from(s.storageAssignment).where(eq(s.storageAssignment.deceasedId, id)).orderBy(desc(s.storageAssignment.assignedAt)),
     db.select({
       id: s.releaseRequest.id,
@@ -120,7 +118,7 @@ api.get("/deceased/:id", permission("deceased:read"), wrap(async (req, res) => {
       daysInCare = null;
     }
   }
-  res.json({ ...publicDeceased(person), daysInCare, documents, assignments, releases });
+  res.json({ ...publicDeceased(person), daysInCare, assignments, releases });
 }));
 api.post("/deceased", permission("deceased:write"), wrap(async (req, res) => {
   const body = req.body as Record<string, unknown>;
@@ -299,70 +297,7 @@ const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, uploadRoot),
   filename: (_req, _file, cb) => cb(null, randomUUID()),
 });
-const uploader = multer({ storage, limits: { fileSize: 10 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, cb) => cb(null, ["application/pdf", "image/jpeg", "image/png"].includes(file.mimetype)) });
 const logoUploader = multer({ storage, limits: { fileSize: 2 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, cb) => cb(null, ["image/jpeg", "image/png"].includes(file.mimetype)) });
-api.post("/documents", permission("documents:write"), uploader.single("file") as unknown as import("express").RequestHandler, wrap(async (req, res) => {
-  if (!req.file) return res.status(400).json({ error: "Choose a PDF, JPEG, or PNG file (10 MB max)" });
-  const file = req.file;
-  const validSignature = await hasValidFileSignature(file.path, file.mimetype);
-  if (!validSignature) {
-    await unlink(file.path).catch(() => undefined);
-    return res.status(400).json({ error: "File content does not match an allowed type" });
-  }
-  let deceasedId = Number(req.body.deceasedId), releaseId: number | null = null;
-  if (req.body.releaseId) {
-    releaseId = Number(req.body.releaseId);
-    if (!Number.isSafeInteger(releaseId) || releaseId < 1) {
-      await unlink(file.path).catch(() => undefined);
-      return res.status(400).json({ error: "Valid release request is required" });
-    }
-    const [release] = await db.select().from(s.releaseRequest).where(eq(s.releaseRequest.id, releaseId));
-    if (!release) { await unlink(file.path).catch(() => undefined); return res.status(404).json({ error: "Release request not found" }); }
-    deceasedId = release.deceasedId;
-  }
-  if (!Number.isSafeInteger(deceasedId) || deceasedId < 1) { await unlink(file.path).catch(() => undefined); return res.status(400).json({ error: "Valid deceased record is required" }); }
-  const [person] = await db.select().from(s.deceased).where(eq(s.deceased.id, deceasedId));
-  if (!person) { await unlink(file.path).catch(() => undefined); return res.status(404).json({ error: "Deceased record not found" }); }
-  let row: typeof s.document.$inferSelect;
-  try {
-    row = await db.transaction(async tx => {
-      const [created] = await tx.insert(s.document).values({ deceasedId, releaseId, originalName: path.basename(file.originalname).slice(0, 200), storedName: file.filename, mimeType: file.mimetype, size: file.size, uploadedBy: req.actor!.id }).returning();
-      await tx.insert(s.auditLog).values(auditEntry(req, "document.upload", "document", created.id));
-      return created;
-    });
-  } catch (error) {
-    await unlink(file.path).catch(() => undefined);
-    throw error;
-  }
-  res.status(201).json({ id: row.id, originalName: row.originalName });
-}));
-api.get("/documents/:id/download", permission("deceased:read"), wrap(async (req, res) => {
-  const [row] = await db.select().from(s.document).where(eq(s.document.id, idParam(req.params.id)));
-  if (!row) return res.status(404).json({ error: "Document not found" });
-  const safePath = path.resolve(uploadRoot, row.storedName);
-  if (!safePath.startsWith(`${uploadRoot}${path.sep}`)) return res.status(400).json({ error: "Invalid document path" });
-  if (!existsSync(safePath)) return res.status(404).json({ error: "Document file not found" });
-  res.type(row.mimeType).download(safePath, row.originalName);
-}));
-api.delete("/documents/:id", permission("documents:write"), wrap(async (req, res) => {
-  const id = idParam(req.params.id);
-  const [row] = await db.select().from(s.document).where(eq(s.document.id, id));
-  if (!row) return res.status(404).json({ error: "Document not found" });
-  await db.transaction(async tx => {
-    await tx.delete(s.document).where(eq(s.document.id, id));
-    await tx.insert(s.auditLog).values(auditEntry(req, "document.delete", "document", id));
-  });
-  await unlink(path.resolve(uploadRoot, row.storedName)).catch(() => undefined);
-  res.json({ ok: true });
-}));
-api.get("/documents", permission("deceased:read"), wrap(async (req, res) => {
-  const { limit, offset } = paginationParams(req.query);
-  res.json(await db.select({
-    document: { id: s.document.id, originalName: s.document.originalName, mimeType: s.document.mimeType, createdAt: s.document.createdAt },
-    mortuaryId: s.deceased.mortuaryId,
-    personName: s.deceased.fullName,
-  }).from(s.document).innerJoin(s.deceased, eq(s.document.deceasedId, s.deceased.id)).orderBy(desc(s.document.createdAt)).limit(limit).offset(offset));
-}));
 
 api.get("/reports", permission("reports:read"), wrap(async (req, res) => {
   const { from, to } = reportRange(req.query);

@@ -288,11 +288,6 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
               "createdAt",
             ]}
           />
-          <PrintableTable
-            title="Documents on file"
-            rows={p.documents as Item[]}
-            fields={["originalName", "mimeType", "size", "uploadedBy", "releaseId", "createdAt"]}
-          />
         </div>
 
         {editing ? (
@@ -378,9 +373,6 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
         </Panel>
         <Panel title="Release history">
           <Table columns={["collectorName", "status", "requestedAt", "completedAt", "daysInCare"]} rows={p.releases as Item[]} />
-        </Panel>
-        <Panel title="Documents">
-          <Table columns={["originalName", "mimeType", "createdAt"]} rows={p.documents as Item[]} />
         </Panel>
       </div>
     </div>

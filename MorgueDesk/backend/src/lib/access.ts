@@ -7,5 +7,5 @@ export function canAuthenticate(active: unknown, role: unknown): role is Role {
 }
 export function can(role: Role, action: string): boolean {
   if (role === "Administrator") return true;
-  return ["deceased:read", "deceased:write", "storage:read", "release:complete", "documents:write"].includes(action);
+  return ["deceased:read", "deceased:write", "storage:read", "release:complete"].includes(action);
 }
