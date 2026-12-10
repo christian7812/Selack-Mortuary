@@ -27,6 +27,7 @@ export type DeceasedSummary = {
   dateOfDeath: string;
   admissionAt: string;
   status: "Stored" | "Released";
+  daysInCare: number | null;
 };
 
 export type StorageAssignmentSummary = {

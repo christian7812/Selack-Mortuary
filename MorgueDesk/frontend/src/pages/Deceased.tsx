@@ -148,7 +148,7 @@ export function Deceased() {
             <table>
               <thead>
                 <tr>
-                  {["Mortuary ID", "Full name", "Gender", "Date of death", "Admission", "Status", ""].map((c) => (
+                  {["Mortuary ID", "Full name", "Gender", "Date of death", "Admission", "Days in care", "Status", ""].map((c) => (
                     <th key={c}>{c}</th>
                   ))}
                 </tr>
@@ -163,6 +163,7 @@ export function Deceased() {
                     <td>{String(x.gender)}</td>
                     <td>{formatDate(x.dateOfDeath)}</td>
                     <td>{formatDate(x.admissionAt)}</td>
+                    <td>{displayValue(x.daysInCare, "daysInCare")}</td>
                     <td>
                       <Status value={String(x.status)} />
                     </td>

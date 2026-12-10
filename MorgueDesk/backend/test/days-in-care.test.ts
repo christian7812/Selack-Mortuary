@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { calculateDaysInCare } from "../src/lib/days-in-care.js";
 
-test("counts the admission day and collection day inclusively", () => {
+test("counts from day 1 on admission and increments every 24 hours until collection", () => {
   assert.equal(calculateDaysInCare(new Date("2026-12-07T08:00:00Z"), new Date("2026-12-07T18:00:00Z")), 1);
-  assert.equal(calculateDaysInCare(new Date("2026-12-07T23:00:00Z"), new Date("2026-12-08T00:01:00Z")), 2);
-  assert.equal(calculateDaysInCare(new Date("2026-12-07T10:00:00Z"), new Date("2026-12-10T09:00:00Z")), 4);
+  assert.equal(calculateDaysInCare(new Date("2026-12-07T23:00:00Z"), new Date("2026-12-08T00:01:00Z")), 1);
+  assert.equal(calculateDaysInCare(new Date("2026-12-07T08:00:00Z"), new Date("2026-12-08T08:00:00Z")), 2);
+  assert.equal(calculateDaysInCare(new Date("2026-12-07T10:00:00Z"), new Date("2026-12-10T09:00:00Z")), 3);
+  assert.equal(calculateDaysInCare(new Date("2026-12-07T10:00:00Z"), new Date("2026-12-10T10:00:00Z")), 4);
 });
 
 test("rejects invalid or before-admission collection dates", () => {

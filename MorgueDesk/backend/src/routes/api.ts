@@ -3,7 +3,7 @@ import multer from "multer";
 import { randomUUID } from "node:crypto";
 import { unlink } from "node:fs/promises";
 import path from "node:path";
-import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import * as s from "../schema.js";
 import { db } from "../db.js";
 import { provisionUser } from "../auth.js";
@@ -88,7 +88,33 @@ api.get("/deceased", permission("deceased:read"), wrap(async (req, res) => {
     admissionAt: s.deceased.admissionAt,
     status: s.deceased.status,
   }).from(s.deceased).where(q ? or(ilike(s.deceased.fullName, `%${q}%`), ilike(s.deceased.mortuaryId, `%${q}%`)) : undefined).orderBy(desc(s.deceased.createdAt)).limit(limit).offset(offset);
-  res.json(rows);
+
+  const ids = rows.map(r => r.id);
+  const completedReleases = ids.length
+    ? await db.select({
+        deceasedId: s.releaseRequest.deceasedId,
+        daysInCare: s.releaseRequest.daysInCare,
+        completedAt: s.releaseRequest.completedAt,
+      }).from(s.releaseRequest).where(and(inArray(s.releaseRequest.deceasedId, ids), eq(s.releaseRequest.status, "Completed"))).orderBy(desc(s.releaseRequest.completedAt))
+    : [];
+  const releaseByDeceased = new Map<number, { daysInCare: number | null; completedAt: Date | null }>();
+  for (const rel of completedReleases) {
+    if (!releaseByDeceased.has(rel.deceasedId)) releaseByDeceased.set(rel.deceasedId, rel);
+  }
+
+  const now = new Date();
+  res.json(rows.map(row => {
+    const rel = releaseByDeceased.get(row.id);
+    let daysInCare: number | null = rel?.daysInCare ?? null;
+    if (daysInCare === null) {
+      try {
+        daysInCare = calculateDaysInCare(row.admissionAt, rel?.completedAt ?? now);
+      } catch {
+        daysInCare = null;
+      }
+    }
+    return { ...row, daysInCare };
+  }));
 }));
 api.get("/deceased/:id", permission("deceased:read"), wrap(async (req, res) => {
   const id = idParam(req.params.id);
