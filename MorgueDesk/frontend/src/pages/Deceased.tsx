@@ -61,8 +61,10 @@ export function DeceasedForm() {
         <Field label="Date of death" name="dateOfDeath" type="date" required />
         <Field label="Storage category" name="storageCategory" options={["VIP", "Standard"]} required />
         <Field label="Cause of death (if known)" name="causeOfDeath" />
-        <Field label="Brought by" name="broughtBy" />
         <Field label="Referring hospital / institution" name="referringInstitution" />
+        <h2 className="span-all section-break">Next of kin</h2>
+        <Field label="Name" name="nextOfKinName" />
+        <Field label="Contact" name="nextOfKinContact" />
         <label className="span-all">
           Additional notes
           <textarea name="notes" rows={3} />
@@ -211,6 +213,8 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
     "admissionAt",
     "broughtBy",
     "referringInstitution",
+    "nextOfKinName",
+    "nextOfKinContact",
     "receivedBy",
     "notes",
     "status",
@@ -333,6 +337,14 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
               Referring institution
               <input name="referringInstitution" defaultValue={p.referringInstitution ?? ""} />
             </label>
+            <label>
+              Next of kin name
+              <input name="nextOfKinName" defaultValue={p.nextOfKinName ?? ""} />
+            </label>
+            <label>
+              Next of kin contact
+              <input name="nextOfKinContact" defaultValue={p.nextOfKinContact ?? ""} />
+            </label>
             <label className="span-all">
               Notes
               <textarea name="notes" defaultValue={p.notes ?? ""} />
@@ -355,6 +367,8 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
                 "admissionAt",
                 "broughtBy",
                 "referringInstitution",
+                "nextOfKinName",
+                "nextOfKinContact",
                 "status",
                 "daysInCare",
                 "notes",

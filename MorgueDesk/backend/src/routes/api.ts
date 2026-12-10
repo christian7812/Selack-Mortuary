@@ -120,7 +120,7 @@ api.get("/deceased/:id", permission("deceased:read"), wrap(async (req, res) => {
   const id = idParam(req.params.id);
   const [person] = await db.select().from(s.deceased).where(eq(s.deceased.id, id));
   if (!person) return res.status(404).json({ error: "Record not found" });
-  const [assignments, releases] = await Promise.all([
+  const [assignments, releases, kinRows] = await Promise.all([
     db.select({ id: s.storageAssignment.id, category: s.storageAssignment.category, assignedBy: s.storageAssignment.assignedBy, assignedAt: s.storageAssignment.assignedAt, releasedAt: s.storageAssignment.releasedAt }).from(s.storageAssignment).where(eq(s.storageAssignment.deceasedId, id)).orderBy(desc(s.storageAssignment.assignedAt)),
     db.select({
       id: s.releaseRequest.id,
@@ -134,6 +134,10 @@ api.get("/deceased/:id", permission("deceased:read"), wrap(async (req, res) => {
       daysInCare: s.releaseRequest.daysInCare,
       createdAt: s.releaseRequest.createdAt,
     }).from(s.releaseRequest).where(eq(s.releaseRequest.deceasedId, id)).orderBy(desc(s.releaseRequest.createdAt)),
+    db.select({
+      fullName: s.nextOfKin.fullName,
+      phone: s.nextOfKin.phone,
+    }).from(s.nextOfKin).where(eq(s.nextOfKin.deceasedId, id)).orderBy(desc(s.nextOfKin.id)).limit(1),
   ]);
   const completedRelease = releases.find(r => r.status === "Completed");
   let daysInCare: number | null = completedRelease?.daysInCare ?? null;
@@ -144,7 +148,15 @@ api.get("/deceased/:id", permission("deceased:read"), wrap(async (req, res) => {
       daysInCare = null;
     }
   }
-  res.json({ ...publicDeceased(person), daysInCare, assignments, releases });
+  const kin = kinRows[0];
+  res.json({
+    ...publicDeceased(person),
+    nextOfKinName: kin?.fullName ?? null,
+    nextOfKinContact: kin?.phone ?? null,
+    daysInCare,
+    assignments,
+    releases,
+  });
 }));
 api.post("/deceased", permission("deceased:write"), wrap(async (req, res) => {
   const body = req.body as Record<string, unknown>;
@@ -157,6 +169,11 @@ api.post("/deceased", permission("deceased:write"), wrap(async (req, res) => {
   const causeOfDeath = optionalText(body.causeOfDeath, "Cause of death");
   const broughtBy = optionalText(body.broughtBy, "Brought by");
   const referringInstitution = optionalText(body.referringInstitution, "Referring institution");
+  const nextOfKinName = optionalText(body.nextOfKinName, "Next of kin name");
+  const nextOfKinContact = optionalText(body.nextOfKinContact, "Next of kin contact");
+  if ((nextOfKinName && !nextOfKinContact) || (!nextOfKinName && nextOfKinContact)) {
+    throw Object.assign(new Error("Provide both next of kin name and contact"), { status: 400 });
+  }
   const notes = optionalText(body.notes, "Notes", 2000);
   let storageCategory: "VIP" | "Standard" | null = null;
   if (body.storageCategory !== undefined && body.storageCategory !== "" && body.storageCategory !== null) {
@@ -175,6 +192,14 @@ api.post("/deceased", permission("deceased:write"), wrap(async (req, res) => {
       broughtBy, referringInstitution,
       receivedBy: req.actor!.id, notes,
     }).returning();
+    if (nextOfKinName && nextOfKinContact) {
+      await tx.insert(s.nextOfKin).values({
+        deceasedId: person.id,
+        fullName: nextOfKinName,
+        relationship: "Next of kin",
+        phone: nextOfKinContact,
+      });
+    }
     if (storageCategory) {
       const [assignment] = await tx.insert(s.storageAssignment).values({
         deceasedId: person.id,
@@ -186,7 +211,7 @@ api.post("/deceased", permission("deceased:write"), wrap(async (req, res) => {
     await tx.insert(s.auditLog).values(auditEntry(req, "deceased.register", "deceased", person.id, { mortuaryId: person.mortuaryId }));
     return person;
   });
-  res.status(201).json({ ...publicDeceased(result), storageCategory });
+  res.status(201).json({ ...publicDeceased(result), nextOfKinName, nextOfKinContact, storageCategory });
 }));
 api.patch("/deceased/:id", permission("deceased:write"), wrap(async (req, res) => {
   const id = idParam(req.params.id), body = req.body as Record<string, unknown>;
@@ -209,15 +234,39 @@ api.patch("/deceased/:id", permission("deceased:write"), wrap(async (req, res) =
     else if (key === "notes") changes[key] = optionalText(value, "Notes", 2000);
     else changes[key] = optionalText(value, key);
   }
-  if (Object.keys(changes).length === 0) throw Object.assign(new Error("Provide at least one field to update"), { status: 400 });
+  const hasKinUpdate = body.nextOfKinName !== undefined || body.nextOfKinContact !== undefined;
+  const nextOfKinName = hasKinUpdate ? optionalText(body.nextOfKinName, "Next of kin name") : null;
+  const nextOfKinContact = hasKinUpdate ? optionalText(body.nextOfKinContact, "Next of kin contact") : null;
+  if (hasKinUpdate && ((nextOfKinName && !nextOfKinContact) || (!nextOfKinName && nextOfKinContact))) {
+    throw Object.assign(new Error("Provide both next of kin name and contact"), { status: 400 });
+  }
+  if (Object.keys(changes).length === 0 && !hasKinUpdate) throw Object.assign(new Error("Provide at least one field to update"), { status: 400 });
   const updated = await db.transaction(async tx => {
     const [old] = await tx.select({ id: s.deceased.id }).from(s.deceased).where(eq(s.deceased.id, id));
     if (!old) throw Object.assign(new Error("Record not found"), { status: 404 });
-    const [record] = await tx.update(s.deceased).set({ ...changes, updatedAt: new Date() }).where(eq(s.deceased.id, id)).returning();
-    await tx.insert(s.auditLog).values(auditEntry(req, "deceased.update", "deceased", id, { changedFields: Object.keys(changes) }));
+    const [record] = Object.keys(changes).length > 0
+      ? await tx.update(s.deceased).set({ ...changes, updatedAt: new Date() }).where(eq(s.deceased.id, id)).returning()
+      : await tx.update(s.deceased).set({ updatedAt: new Date() }).where(eq(s.deceased.id, id)).returning();
+    if (hasKinUpdate) {
+      const [existingKin] = await tx.select({ id: s.nextOfKin.id }).from(s.nextOfKin).where(eq(s.nextOfKin.deceasedId, id)).orderBy(desc(s.nextOfKin.id)).limit(1);
+      if (nextOfKinName && nextOfKinContact) {
+        if (existingKin) {
+          await tx.update(s.nextOfKin).set({ fullName: nextOfKinName, phone: nextOfKinContact }).where(eq(s.nextOfKin.id, existingKin.id));
+        } else {
+          await tx.insert(s.nextOfKin).values({ deceasedId: id, fullName: nextOfKinName, relationship: "Next of kin", phone: nextOfKinContact });
+        }
+      } else if (existingKin) {
+        await tx.delete(s.nextOfKin).where(eq(s.nextOfKin.deceasedId, id));
+      }
+    }
+    const changedFields = [
+      ...Object.keys(changes),
+      ...(hasKinUpdate ? ["nextOfKinName", "nextOfKinContact"] : []),
+    ];
+    await tx.insert(s.auditLog).values(auditEntry(req, "deceased.update", "deceased", id, { changedFields }));
     return record;
   });
-  res.json(publicDeceased(updated));
+  res.json({ ...publicDeceased(updated), ...(hasKinUpdate ? { nextOfKinName, nextOfKinContact } : {}) });
 }));
 
 api.get("/storage", permission("storage:read"), wrap(async (_req, res) => {

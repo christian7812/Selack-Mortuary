@@ -57,6 +57,8 @@ export type DeceasedDetail = DeceasedSummary & {
   causeOfDeath: string | null;
   broughtBy: string | null;
   referringInstitution: string | null;
+  nextOfKinName: string | null;
+  nextOfKinContact: string | null;
   receivedBy: string | null;
   notes: string | null;
   createdAt: string;
