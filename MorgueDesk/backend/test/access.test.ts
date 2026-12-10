@@ -13,7 +13,7 @@ test("the system exposes exactly Administrator and Staff roles", () => {
 test("staff operational permissions do not include administrative actions", () => {
   assert.equal(can("Staff", "deceased:write"), true);
   assert.equal(can("Staff", "release:complete"), true);
-  for (const action of ["employees:manage", "storage:manage", "release:manage", "reports:read", "audit:read", "backup:manage", "settings:manage"]) {
+  for (const action of ["deceased:delete", "employees:manage", "storage:manage", "release:manage", "reports:read", "audit:read", "backup:manage", "settings:manage"]) {
     assert.equal(can("Staff", action), false);
     assert.equal(can("Administrator", action), true);
   }

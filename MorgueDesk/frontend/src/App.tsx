@@ -146,7 +146,7 @@ function AppShell() {
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/register" element={<DeceasedForm />} />
-            <Route path="/deceased" element={<Deceased />} />
+            <Route path="/deceased" element={<Deceased role={session.role} />} />
             <Route path="/storage" element={<Storage role={session.role} />} />
             <Route path="/releases" element={<Releases />} />
             <Route

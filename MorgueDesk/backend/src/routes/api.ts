@@ -11,7 +11,7 @@ import { calculateDaysInCare } from "../lib/days-in-care.js";
 import { formatMortuaryId } from "../lib/mortuary-id.js";
 import { isStorageCategory } from "../lib/storage-category.js";
 import { buildOperationalReportPdf } from "../lib/report-pdf.js";
-import { buildDeceasedRegisterPdf } from "../lib/records-pdf.js";
+import { buildDeceasedRegisterPdf, buildSingleDeceasedPdf } from "../lib/records-pdf.js";
 import { isRole } from "../lib/access.js";
 import { hasValidFileSignature } from "../lib/file-signature.js";
 import { uploadRoot } from "../lib/paths.js";
@@ -116,10 +116,9 @@ api.get("/deceased", permission("deceased:read"), wrap(async (req, res) => {
     return { ...row, daysInCare };
   }));
 }));
-api.get("/deceased/:id", permission("deceased:read"), wrap(async (req, res) => {
-  const id = idParam(req.params.id);
+async function getDeceasedDetail(id: number) {
   const [person] = await db.select().from(s.deceased).where(eq(s.deceased.id, id));
-  if (!person) return res.status(404).json({ error: "Record not found" });
+  if (!person) return null;
   const [assignments, releases, kinRows] = await Promise.all([
     db.select({ id: s.storageAssignment.id, category: s.storageAssignment.category, assignedBy: s.storageAssignment.assignedBy, assignedAt: s.storageAssignment.assignedAt, releasedAt: s.storageAssignment.releasedAt }).from(s.storageAssignment).where(eq(s.storageAssignment.deceasedId, id)).orderBy(desc(s.storageAssignment.assignedAt)),
     db.select({
@@ -149,14 +148,64 @@ api.get("/deceased/:id", permission("deceased:read"), wrap(async (req, res) => {
     }
   }
   const kin = kinRows[0];
-  res.json({
-    ...publicDeceased(person),
+  return {
+    person,
     nextOfKinName: kin?.fullName ?? null,
     nextOfKinContact: kin?.phone ?? null,
     daysInCare,
     assignments,
     releases,
+  };
+}
+
+api.get("/deceased/:id", permission("deceased:read"), wrap(async (req, res) => {
+  const detail = await getDeceasedDetail(idParam(req.params.id));
+  if (!detail) return res.status(404).json({ error: "Record not found" });
+  res.json({
+    ...publicDeceased(detail.person),
+    nextOfKinName: detail.nextOfKinName,
+    nextOfKinContact: detail.nextOfKinContact,
+    daysInCare: detail.daysInCare,
+    assignments: detail.assignments,
+    releases: detail.releases,
   });
+}));
+
+api.get("/deceased/:id/pdf", permission("deceased:read"), wrap(async (req, res) => {
+  const detail = await getDeceasedDetail(idParam(req.params.id));
+  if (!detail) return res.status(404).json({ error: "Record not found" });
+  const [facilitySetting, receiver] = await Promise.all([
+    db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, "facilityName")),
+    detail.person.receivedBy
+      ? db.select({ name: s.user.name }).from(s.user).where(eq(s.user.id, detail.person.receivedBy))
+      : Promise.resolve([]),
+  ]);
+  const pdf = await buildSingleDeceasedPdf({
+    facilityName: facilitySetting[0]?.value || "Selack Mortuary",
+    generatedBy: req.actor!.name,
+    generatedAt: new Date(),
+    record: {
+      mortuaryId: detail.person.mortuaryId,
+      fullName: detail.person.fullName,
+      gender: detail.person.gender,
+      age: detail.person.age,
+      dateOfDeath: detail.person.dateOfDeath,
+      admissionAt: detail.person.admissionAt,
+      causeOfDeath: detail.person.causeOfDeath,
+      referringInstitution: detail.person.referringInstitution,
+      nextOfKinName: detail.nextOfKinName,
+      nextOfKinContact: detail.nextOfKinContact,
+      receivedBy: receiver[0]?.name ?? null,
+      status: detail.person.status,
+      daysInCare: detail.daysInCare,
+      notes: detail.person.notes,
+      createdAt: detail.person.createdAt,
+      updatedAt: detail.person.updatedAt,
+    },
+    assignments: detail.assignments,
+    releases: detail.releases,
+  });
+  res.type("application/pdf").attachment(`morguedesk-${detail.person.mortuaryId}.pdf`).send(pdf);
 }));
 api.post("/deceased", permission("deceased:write"), wrap(async (req, res) => {
   const body = req.body as Record<string, unknown>;
@@ -267,6 +316,18 @@ api.patch("/deceased/:id", permission("deceased:write"), wrap(async (req, res) =
     return record;
   });
   res.json({ ...publicDeceased(updated), ...(hasKinUpdate ? { nextOfKinName, nextOfKinContact } : {}) });
+}));
+api.delete("/deceased/:id", permission("deceased:delete"), wrap(async (req, res) => {
+  const id = idParam(req.params.id);
+  await db.transaction(async tx => {
+    const [existing] = await tx.select({ id: s.deceased.id, mortuaryId: s.deceased.mortuaryId }).from(s.deceased).where(eq(s.deceased.id, id));
+    if (!existing) throw Object.assign(new Error("Record not found"), { status: 404 });
+    await tx.delete(s.storageAssignment).where(eq(s.storageAssignment.deceasedId, id));
+    await tx.delete(s.releaseRequest).where(eq(s.releaseRequest.deceasedId, id));
+    await tx.delete(s.deceased).where(eq(s.deceased.id, id));
+    await tx.insert(s.auditLog).values(auditEntry(req, "deceased.delete", "deceased", id, { mortuaryId: existing.mortuaryId }));
+  });
+  res.status(204).end();
 }));
 
 api.get("/storage", permission("storage:read"), wrap(async (_req, res) => {

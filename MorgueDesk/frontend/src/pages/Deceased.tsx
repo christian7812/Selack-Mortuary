@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Plus, Search, X } from "lucide-react";
-import { api } from "../lib/api";
+import { Download, Plus, Search, Trash2, X } from "lucide-react";
+import { api, downloadBlob } from "../lib/api";
 import type { DeceasedDetail, DeceasedSummary, Item } from "../types";
 import { displayValue, fieldLabel, formatDate } from "../utils/format";
 import {
+  ConfirmModal,
   ErrorState,
   Field,
   PageTitle,
@@ -13,7 +14,6 @@ import {
   PrintableTable,
   Status,
   Table,
-  printRecordPdf,
   useAction,
   useData,
   useToast,
@@ -82,7 +82,7 @@ export function DeceasedForm() {
   );
 }
 
-export function Deceased() {
+export function Deceased({ role }: { role: string }) {
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | "Stored" | "Released">("All");
@@ -181,14 +181,17 @@ export function Deceased() {
           </div>
         </Panel>
       )}
-      {selected && <PersonModal id={selected} close={() => setSelected(null)} />}
+      {selected && <PersonModal id={selected} role={role} close={() => setSelected(null)} />}
     </>
   );
 }
 
-function PersonModal({ id, close }: { id: number; close: () => void }) {
+function PersonModal({ id, role, close }: { id: number; role: string; close: () => void }) {
   const query = useData<DeceasedDetail>(`person-${id}`, `/deceased/${id}`);
   const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const qc = useQueryClient();
   const { notify } = useToast();
 
@@ -240,6 +243,38 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
     }
   }
 
+  async function handleDelete() {
+    setDeleting(true);
+    try {
+      await api(`/deceased/${id}`, { method: "DELETE" });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["deceased"] }),
+        qc.invalidateQueries({ queryKey: ["storage"] }),
+        qc.invalidateQueries({ queryKey: ["releases"] }),
+        qc.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
+      notify("Record deleted.", "success");
+      setConfirmDelete(false);
+      close();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Unable to delete record", "error");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function downloadPdf() {
+    setDownloadingPdf(true);
+    try {
+      const blob = await api<Blob>(`/deceased/${id}/pdf`);
+      downloadBlob(blob, `morguedesk-${p.mortuaryId}.pdf`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Unable to download PDF", "error");
+    } finally {
+      setDownloadingPdf(false);
+    }
+  }
+
   return (
     <div className="modal-backdrop" onClick={close}>
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
@@ -251,9 +286,9 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
           </div>
           <div className="modal-head-actions">
             {!editing && (
-              <button className="secondary pdf-export-button" onClick={() => printRecordPdf(String(p.mortuaryId))}>
+              <button className="secondary pdf-export-button" onClick={downloadPdf} disabled={downloadingPdf}>
                 <Download size={15} />
-                Download PDF
+                {downloadingPdf ? "Downloading…" : "Download PDF"}
               </button>
             )}
             <button className="icon-button" onClick={close} aria-label="Close record">
@@ -380,6 +415,12 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
               ))}
             </div>
             <div className="modal-actions">
+              {role === "Administrator" && (
+                <button type="button" className="primary danger-button" onClick={() => setConfirmDelete(true)}>
+                  <Trash2 size={15} />
+                  Delete record
+                </button>
+              )}
               <button className="secondary" onClick={() => setEditing(true)}>
                 Edit record
               </button>
@@ -397,6 +438,16 @@ function PersonModal({ id, close }: { id: number; close: () => void }) {
           <Table columns={["collectorName", "status", "requestedAt", "completedAt", "daysInCare"]} rows={p.releases as Item[]} />
         </Panel>
       </div>
+      <ConfirmModal
+        open={confirmDelete}
+        title="Delete deceased record"
+        message={`Delete ${p.fullName} (${p.mortuaryId})? This will permanently remove the record and its associated history.`}
+        confirmLabel="Delete record"
+        danger
+        busy={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }
