@@ -132,6 +132,13 @@ api.post("/deceased", permission("deceased:write"), wrap(async (req, res) => {
   const broughtBy = optionalText(body.broughtBy, "Brought by");
   const referringInstitution = optionalText(body.referringInstitution, "Referring institution");
   const notes = optionalText(body.notes, "Notes", 2000);
+  let storageCategory: "VIP" | "Standard" | null = null;
+  if (body.storageCategory !== undefined && body.storageCategory !== "" && body.storageCategory !== null) {
+    if (!isStorageCategory(body.storageCategory)) {
+      throw Object.assign(new Error("Storage category must be VIP or Standard"), { status: 400 });
+    }
+    storageCategory = body.storageCategory;
+  }
   const result = await db.transaction(async tx => {
     const year = new Date().getFullYear();
     const [seq] = await tx.insert(s.mortuaryCounter).values({ year, lastNumber: 1 }).onConflictDoUpdate({ target: s.mortuaryCounter.year, set: { lastNumber: sql`${s.mortuaryCounter.lastNumber} + 1` } }).returning();
@@ -142,10 +149,18 @@ api.post("/deceased", permission("deceased:write"), wrap(async (req, res) => {
       broughtBy, referringInstitution,
       receivedBy: req.actor!.id, notes,
     }).returning();
+    if (storageCategory) {
+      const [assignment] = await tx.insert(s.storageAssignment).values({
+        deceasedId: person.id,
+        category: storageCategory,
+        assignedBy: req.actor!.id,
+      }).returning();
+      await tx.insert(s.auditLog).values(auditEntry(req, "storage.assign", "storage_assignment", assignment.id, { deceasedId: person.id, category: storageCategory }));
+    }
     await tx.insert(s.auditLog).values(auditEntry(req, "deceased.register", "deceased", person.id, { mortuaryId: person.mortuaryId }));
     return person;
   });
-  res.status(201).json(publicDeceased(result));
+  res.status(201).json({ ...publicDeceased(result), storageCategory });
 }));
 api.patch("/deceased/:id", permission("deceased:write"), wrap(async (req, res) => {
   const id = idParam(req.params.id), body = req.body as Record<string, unknown>;

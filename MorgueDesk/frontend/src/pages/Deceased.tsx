@@ -22,6 +22,7 @@ import {
 export function DeceasedForm() {
   const action = useAction();
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const { notify } = useToast();
   const [busy, setBusy] = useState(false);
 
@@ -31,6 +32,11 @@ export function DeceasedForm() {
     setBusy(true);
     try {
       const result = await api<Item>("/deceased", { method: "POST", body: JSON.stringify(b) });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["deceased"] }),
+        qc.invalidateQueries({ queryKey: ["storage"] }),
+        qc.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
       notify(`Registered ${result.mortuaryId}`, "success");
       navigate("/deceased");
     } catch (err) {
@@ -53,6 +59,7 @@ export function DeceasedForm() {
         <Field label="Age" name="age" type="number" />
         <h2 className="span-all section-break">Death & admission information</h2>
         <Field label="Date of death" name="dateOfDeath" type="date" required />
+        <Field label="Storage category" name="storageCategory" options={["VIP", "Standard"]} required />
         <Field label="Cause of death (if known)" name="causeOfDeath" />
         <Field label="Brought by" name="broughtBy" />
         <Field label="Referring hospital / institution" name="referringInstitution" />
