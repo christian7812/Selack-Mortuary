@@ -1,52 +1,353 @@
 # MorgueDesk — Selack Mortuary
 
-Private, single-facility mortuary operations software. The monorepo contains a React/TypeScript/Vite client and an Express/TypeScript API using PostgreSQL and Drizzle. It intentionally defines **exactly two roles: Administrator and Staff**. No billing or financial features are present.
+Private, single-facility mortuary operations software.
 
-## Run locally
+MorgueDesk is a mortuary management system built for facility operations. It provides secure employee authentication, deceased-person records, storage allocation, custody releases, reporting, and audit history.
 
-Requirements: Node.js 20+, npm, and Docker Compose.
+The application contains exactly two roles: **Administrator and Staff**. No billing or financial features are present.
 
-1. `cd MorgueDesk && cp .env.example .env`
-2. Set a strong `POSTGRES_PASSWORD`, a random `BETTER_AUTH_SECRET` (32+ characters), and the matching database password in `DATABASE_URL`.
-   - On Unix-like hosts, restrict the secrets file with `chmod 600 .env`.
-3. `docker compose up -d postgres`
-4. `npm install`
-5. From `backend`, run `npm run db:migrate`; set `ADMIN_EMAIL` and an `ADMIN_PASSWORD` of at least 6 characters in `.env` (optionally set `ADMIN_NAME`, which defaults to `Admin`), then run `npm run db:seed`. Bootstrap refuses to create a second administrator. After successful provisioning, remove `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and any legacy `INITIAL_ADMIN_EMAIL` or `INITIAL_ADMIN_PASSWORD` values from `.env`.
-6. `npm run dev`, then visit `http://localhost:5173`.
+## Technology Stack
 
-The API and Vite development server bind to loopback by default. For LAN/production access, put an HTTPS reverse proxy in front of the API (preferably on the same host) and set `BETTER_AUTH_URL` and `FRONTEND_ORIGIN` to the exact HTTPS URL/origin employees will use. Keep the API bound to loopback when the proxy is on the same host. If the proxy must connect from another host or container, bind the API only to a private interface and firewall-allowlist that proxy; never expose it directly to the public internet. PostgreSQL is bound to loopback in Compose; do not expose it on the LAN. Use secure secrets, a persistent protected uploads volume, and a private network.
+- **Frontend:** React, TypeScript, Vite
+- **Backend:** Node.js, Express, TypeScript
+- **Database:** PostgreSQL
+- **ORM and migrations:** Drizzle ORM
+- **Authentication:** Better Auth
+- **Containerization:** Docker and Docker Compose
 
-## Project structure
+## Run with Docker (Recommended)
 
-- `backend/src/app.ts` configures Express middleware, authentication handling, and static frontend serving.
-- `backend/src/routes/index.ts` mounts the route groups. `public.ts` contains public endpoints; `api.ts` contains authenticated operations; `shared.ts` holds shared authorization, validation, and audit helpers.
-- `backend/src/lib/` contains reusable business logic and filesystem paths; `backend/src/schema.ts` defines the database schema.
-- `frontend/src/App.tsx` contains the application views and login flow; `frontend/src/lib/` contains the shared API client. App-wide styles live in `style.css`, with login-specific styles in `login.css`.
+Docker is the easiest way to run MorgueDesk.
+
+You do not need to install Node.js, npm, or PostgreSQL separately. Docker runs the application and database in separate containers.
+
+### Requirements
+
+- Docker Engine
+- Docker Compose plugin
+- Git
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/christian7812/Selack-Mortuary.git
+cd Selack-Mortuary
+```
+
+### 2. Create your environment file
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+Open the environment file:
+
+```bash
+nano .env
+```
+
+Configure these variables:
+
+```env
+POSTGRES_PASSWORD=your_random_database_password
+DATABASE_URL=postgres://morguedesk:your_random_database_password@postgres:5432/morguedesk
+
+BETTER_AUTH_SECRET=your_long_random_secret
+
+ADMIN_NAME=Administrator
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=your_secure_admin_password
+```
+
+Important:
+
+- Replace all placeholder credentials.
+- The password in `POSTGRES_PASSWORD` must match the password in `DATABASE_URL`.
+- Use a long random `BETTER_AUTH_SECRET` of at least 32 characters.
+- Set your own initial administrator email and password.
+- Never commit `.env` to GitHub.
+
+You can generate random values using:
+
+```bash
+openssl rand -hex 24
+```
+
+Use the generated value for the PostgreSQL password in both locations.
+
+Generate the authentication secret separately:
+
+```bash
+openssl rand -hex 32
+```
+
+### 3. Start MorgueDesk
+
+From the project root, run:
+
+```bash
+docker compose up --build -d
+```
+
+Docker will:
+
+1. Download the required base images.
+2. Install application dependencies inside the image.
+3. Build the frontend and backend.
+4. Start PostgreSQL.
+5. Wait for PostgreSQL to become healthy.
+6. Apply database migrations.
+7. Start the MorgueDesk application.
+8. Provision the initial administrator using the configured environment credentials.
+
+No separate database migration or seed command is required for this Docker startup process.
+
+### 4. Open MorgueDesk
+
+Visit:
+
+**http://localhost:8000**
+
+Log in using the administrator credentials configured in `.env`.
+
+### 5. Check application status
+
+```bash
+docker compose ps
+```
+
+Check application logs:
+
+```bash
+docker compose logs -f app
+```
+
+Check the API and database health:
+
+```bash
+curl http://localhost:8000/api/health
+```
+
+A successful response looks like:
+
+```json
+{
+  "status": "ok",
+  "database": "ok"
+}
+```
+
+## Docker Management
+
+### Stop MorgueDesk
+
+```bash
+docker compose down
+```
+
+This stops and removes the containers but preserves database and upload data.
+
+### Start again
+
+```bash
+docker compose up -d
+```
+
+### Rebuild after code changes
+
+```bash
+docker compose up --build -d
+```
+
+### View logs
+
+```bash
+docker compose logs -f
+```
+
+### Restart the application
+
+```bash
+docker compose restart app
+```
+
+### Important: Persistent Data
+
+MorgueDesk uses Docker volumes to persist:
+
+- PostgreSQL database records.
+- Private uploaded documents.
+
+Stopping or removing containers does not delete these volumes.
+
+**Do not run `docker compose down -v` unless you intentionally want to delete the database and uploaded files.**
+
+## Native Development (Without Docker)
+
+For developers who prefer running the frontend and backend directly:
+
+### Requirements
+
+- Node.js 20+
+- npm
+- PostgreSQL
+
+### Setup
+
+```bash
+cp .env.example .env
+npm install
+```
+
+Configure `.env` with your local PostgreSQL connection string and authentication credentials.
+
+Apply migrations:
+
+```bash
+npm run db:migrate
+```
+
+Start development:
+
+```bash
+npm run dev
+```
+
+The frontend and backend run separately:
+
+- Frontend: http://localhost:5173
+- Backend: http://localhost:8000
+
+## Project Structure
+
+```text
+MorgueDesk/
+├── backend/
+│   ├── src/
+│   ├── drizzle/
+│   ├── uploads/
+│   └── package.json
+├── frontend/
+│   ├── src/
+│   └── package.json
+├── Dockerfile
+├── docker-compose.yml
+├── .dockerignore
+├── .env.example
+├── .gitignore
+└── package.json
+```
 
 ## Capabilities
 
-The application has real database-backed employee authentication, role-checked APIs, deceased-person records with concurrency-safe annual Mortuary IDs, VIP/Standard storage categories and assignment history, immediate Staff-operated custody releases with inclusive admission-to-collection day counts, private document uploads, reports and CSV/PDF exports, immutable-by-interface audit entries, and facility settings. The Reports page provides filtered reports and a complete deceased-person register PDF. Legacy family-contact, body-preservation, coded storage-space, release-review, and backup metadata remain in the database but are no longer part of the user-facing workflow. The new schema migration preserves those tables and existing records. Audit events are committed atomically with database mutations and retain event metadata only; sensitive details and IP addresses are not exposed through audit APIs, and existing stored details/IP addresses are cleared by migration `0005`. Login/logout and database-provider recovery operations cannot share a transaction with the audit write. After restoring a database snapshot made before migration `0005`, reapply migrations to clear historical audit details/IP addresses again. Date of birth is not collected or stored. Data and audit history are not demo seeded; only the explicitly requested first administrator bootstrap is supported.
+- Employee authentication and role-based access.
+- Administrator and Staff roles.
+- Deceased-person records.
+- Concurrency-safe annual Mortuary IDs.
+- VIP and Standard storage categories.
+- Storage assignment history.
+- Custody releases.
+- Inclusive admission-to-collection day counts.
+- Private document uploads.
+- PDF and CSV reports.
+- Complete deceased-person register PDF.
+- Audit history.
+- Facility settings.
+- Database-backed login slideshow.
 
-Private uploads are stored outside the served frontend and can only be accessed through authenticated endpoints. Database backup and recovery are managed outside MorgueDesk through the configured PostgreSQL provider. For Neon, use `sslmode=verify-full`; the backend forces IPv4 sockets because some hosts cannot route IPv6. Drizzle, Better Auth, and the migration runner share the same PostgreSQL pool. The server validates file size/type, input schemas, session cookies, CORS origin, and role permissions. The sign-in slideshow uses a database-backed `login_slide` table and serves active slide metadata publicly from `GET /api/login-slides`. The table stores a local image path, alt text, label, title, description, display order, and active state; its seeded illustrations are local, non-graphic assets. If the database is temporarily unavailable, the login page displays local illustrations with a notice. See `.env.example` for configuration. Migration source is in `backend/drizzle/`.
+Date of birth is not collected or stored.
 
-From **Deceased Persons**, open a record and choose **Download PDF** to print or save a case dossier. The dossier includes case details, storage-category history, release history, and document metadata. Choose **Save as PDF** in the browser print dialog. Uploaded file contents remain available separately and are not embedded in the dossier.
+Data and audit history are not demo seeded. Only the explicitly configured initial administrator is provisioned automatically.
 
-The **Reports** page provides filtered PDF and CSV downloads plus a complete deceased-person register PDF containing all current records and entry details.
+## Security and Data Protection
+
+- Authentication is handled through Better Auth.
+- API routes enforce role-based permissions.
+- Private uploads are served through authenticated endpoints.
+- File uploads are validated for size and type.
+- CORS origins are restricted.
+- Database connections use PostgreSQL.
+- Docker PostgreSQL data is stored in a persistent volume.
+- Private uploads are stored separately from the database volume.
+- Environment secrets are excluded from Git.
+
+After initial administrator provisioning, remove bootstrap administrator credentials from `.env` if they are no longer needed. Do not expose the environment file or its contents.
+
+## Production-Style Local-Network Deployment
+
+For production facility use:
+
+1. Set `NODE_ENV=production`.
+2. Set `HOST=127.0.0.1` when the reverse proxy runs on the same host.
+3. Use the real internal HTTPS `BETTER_AUTH_URL`.
+4. Set `FRONTEND_ORIGIN` to the exact HTTPS facility origin(s).
+5. Use a long random `BETTER_AUTH_SECRET`.
+6. Apply database migrations before starting the application.
+7. Place an HTTPS reverse proxy in front of the application.
+8. Restrict PostgreSQL and reverse-proxy firewall access to the facility network.
+9. Keep private uploads on a persistent volume.
+10. Never expose the application or PostgreSQL directly to the public internet.
+
+If the reverse proxy runs on another host, bind the application only to a private interface and restrict access to that proxy using a firewall.
+
+For production deployment using the native Node.js setup:
+
+```bash
+npm run db:migrate
+npm start
+```
+
+See `.env.example` for environment configuration.
+
+## Database Migrations
+
+Migration source files are located in:
+
+```text
+backend/drizzle/
+```
+
+For native development:
+
+```bash
+npm run db:migrate
+```
+
+For Docker, migrations are applied automatically when the application container starts.
 
 ## Checks
 
-`npm run build` builds both workspaces; `npm test` runs backend unit tests. Apply schema changes with `npm run db:migrate`.
+Build both workspaces:
 
-## Production-style local-network run
+```bash
+npm run build
+```
 
-1. Set `NODE_ENV=production`, `HOST=127.0.0.1`, `PORT=8000`, and the real internal HTTPS `BETTER_AUTH_URL` and `FRONTEND_ORIGIN`.
-   - Use only the exact HTTPS facility origin(s) in `FRONTEND_ORIGIN`.
-2. Use a long random `BETTER_AUTH_SECRET`; never commit `.env`.
-3. Apply migrations: `npm run db:migrate`.
-4. Build and start the backend, which serves the built frontend: `npm start`.
-5. Place a reverse proxy using HTTPS in front of the application for production LAN use. Keep the API on loopback; if the proxy is on another host, bind only to a private interface and restrict access to that proxy with a firewall.
-6. Restrict PostgreSQL and reverse-proxy firewall access to the facility network.
-7. Keep `backend/uploads/private/` on a persistent volume outside the database volume.
-8. Remove bootstrap credential variables after the first administrator has been created.
+Run backend tests:
 
-The health endpoint is `GET /api/health` and verifies both the API process and PostgreSQL connectivity.
+```bash
+npm test
+```
+
+Check application health:
+
+```bash
+curl http://localhost:8000/api/health
+```
+
+## Documentation
+
+The API health endpoint is:
+
+```text
+GET /api/health
+```
+
+It verifies both the API process and PostgreSQL connectivity.
+
+---
+
+**MorgueDesk — Selack Mortuary**
+
+Private mortuary operations management software.

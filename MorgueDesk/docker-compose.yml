@@ -8,12 +8,37 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - morguedesk_db:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U morguedesk -d morguedesk"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      PORT: 8000
+      DATABASE_URL: postgres://morguedesk:${POSTGRES_PASSWORD}@postgres:5432/morguedesk
+      BETTER_AUTH_URL: http://localhost:8000
+      FRONTEND_ORIGIN: http://localhost:8000,http://127.0.0.1:8000
+      UPLOAD_DIR: ./uploads/private
+      ENV_FILE: /app/.env
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./.env:/app/.env:ro
+      - morguedesk_uploads:/app/backend/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   morguedesk_db:
+  morguedesk_uploads:
